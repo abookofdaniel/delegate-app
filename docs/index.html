@@ -1,0 +1,187 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>My Sites</title>
+<style>
+  :root {
+    --bg: #f6f5f2;
+    --panel: #ffffff;
+    --ink: #1f2328;
+    --muted: #6b7280;
+    --line: #e3e1dc;
+    --accent: #2f6f5e;
+    --accent-ink: #ffffff;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body {
+    margin: 0;
+    font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    color: var(--ink);
+    background: var(--bg);
+    display: flex;
+    flex-direction: column;
+  }
+  header {
+    padding: 14px 18px 0;
+    background: var(--panel);
+    border-bottom: 1px solid var(--line);
+  }
+  h1 {
+    margin: 0 0 10px;
+    font-size: 18px;
+    font-weight: 650;
+    letter-spacing: -0.01em;
+  }
+  .bar {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  #tabs {
+    display: flex;
+    gap: 4px;
+    overflow-x: auto;
+    flex: 1 1 auto;
+    scrollbar-width: none;
+  }
+  #tabs::-webkit-scrollbar { display: none; }
+  button {
+    font: inherit;
+    cursor: pointer;
+    border: 1px solid var(--line);
+    background: var(--panel);
+    color: var(--ink);
+    border-radius: 8px 8px 0 0;
+    border-bottom: none;
+    padding: 8px 14px;
+    white-space: nowrap;
+  }
+  button:hover { background: #f0efeb; }
+  button[aria-selected="true"] {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: var(--accent-ink);
+  }
+  .open {
+    border-radius: 8px;
+    border: 1px solid var(--accent);
+    color: var(--accent);
+    background: transparent;
+    padding: 7px 12px;
+    margin-bottom: 6px;
+    text-decoration: none;
+    white-space: nowrap;
+  }
+  .open:hover { background: var(--accent); color: var(--accent-ink); }
+  main { flex: 1 1 auto; position: relative; min-height: 0; }
+  .frame {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    border: 0;
+    background: #fff;
+  }
+  .frame[hidden] { display: none; }
+  .note {
+    margin: 0;
+    padding: 8px 18px;
+    font-size: 13px;
+    color: var(--muted);
+    background: var(--panel);
+    border-bottom: 1px solid var(--line);
+  }
+  .empty {
+    padding: 40px 18px;
+    color: var(--muted);
+    text-align: center;
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>My Sites</h1>
+  <div class="bar">
+    <nav id="tabs" role="tablist" aria-label="Sites"></nav>
+    <a id="open" class="open" target="_blank" rel="noopener">Open in new tab</a>
+  </div>
+</header>
+<p class="note">If a tab is blank, that site blocks itself from being shown inside another page. Use "Open in new tab".</p>
+<main id="view"></main>
+
+<script>
+/* =====================================================================
+   SITE LIST - EDIT HERE
+   Add, remove or change sites in this one list, then save the file.
+   One line per site:
+     { name: "Tab name", url: "https://the-full-link" }
+   ===================================================================== */
+const SITES = [
+  { name: "OpenStreetMap", url: "https://www.openstreetmap.org/" },
+  { name: "Wikipedia",      url: "https://en.wikipedia.org/wiki/Main_Page" },
+  { name: "Example",        url: "https://example.com/" },
+];
+/* ===================================================================== */
+
+const tabsEl = document.getElementById("tabs");
+const viewEl = document.getElementById("view");
+const openEl = document.getElementById("open");
+const frames = new Map();
+
+if (SITES.length === 0) {
+  viewEl.innerHTML = '<p class="empty">No sites yet. Add them to the SITES list in the page file.</p>';
+  openEl.hidden = true;
+}
+
+SITES.forEach((site, i) => {
+  const tab = document.createElement("button");
+  tab.type = "button";
+  tab.id = "tab-" + i;
+  tab.setAttribute("role", "tab");
+  tab.setAttribute("aria-selected", "false");
+  tab.setAttribute("aria-controls", "panel-" + i);
+  tab.textContent = site.name;
+  tab.addEventListener("click", () => select(i));
+  tabsEl.appendChild(tab);
+});
+
+function select(i) {
+  const site = SITES[i];
+  if (!site) return;
+
+  SITES.forEach((_, j) => {
+    const t = document.getElementById("tab-" + j);
+    if (t) t.setAttribute("aria-selected", j === i ? "true" : "false");
+  });
+
+  let frame = frames.get(i);
+  if (!frame) {
+    frame = document.createElement("iframe");
+    frame.className = "frame";
+    frame.id = "panel-" + i;
+    frame.title = site.name;
+    frame.src = site.url;
+    frame.setAttribute("loading", "lazy");
+    frame.setAttribute("referrerpolicy", "no-referrer");
+    viewEl.appendChild(frame);
+    frames.set(i, frame);
+  }
+
+  frames.forEach((f, j) => { f.hidden = j !== i; });
+  openEl.href = site.url;
+  openEl.hidden = false;
+  document.title = site.name + " - My Sites";
+  if (history.replaceState) history.replaceState(null, "", "#" + encodeURIComponent(site.name));
+}
+
+const wanted = decodeURIComponent(location.hash.slice(1));
+const start = Math.max(0, SITES.findIndex((s) => s.name === wanted));
+if (SITES.length > 0) select(start);
+</script>
+</body>
+</html>
