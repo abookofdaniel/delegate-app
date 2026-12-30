@@ -13,6 +13,7 @@
     --line: #e3e1dc;
     --accent: #2f6f5e;
     --accent-ink: #ffffff;
+    --danger: #a33a2c;
   }
   * { box-sizing: border-box; }
   html, body { height: 100%; }
@@ -52,16 +53,20 @@
   button {
     font: inherit;
     cursor: pointer;
-    border: 1px solid var(--line);
-    background: var(--panel);
     color: var(--ink);
-    border-radius: 8px 8px 0 0;
-    border-bottom: none;
-    padding: 8px 14px;
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    padding: 7px 12px;
     white-space: nowrap;
   }
   button:hover { background: #f0efeb; }
-  button[aria-selected="true"] {
+  .tab {
+    border-radius: 8px 8px 0 0;
+    border-bottom: none;
+    padding: 8px 14px;
+  }
+  .tab[aria-selected="true"] {
     background: var(--accent);
     border-color: var(--accent);
     color: var(--accent-ink);
@@ -77,6 +82,7 @@
     white-space: nowrap;
   }
   .open:hover { background: var(--accent); color: var(--accent-ink); }
+  #editBtn { margin-bottom: 6px; }
   main { flex: 1 1 auto; position: relative; min-height: 0; }
   .frame {
     position: absolute;
@@ -100,6 +106,33 @@
     color: var(--muted);
     text-align: center;
   }
+  .editor {
+    flex: 1 1 auto;
+    overflow: auto;
+    padding: 16px 18px 24px;
+    background: var(--panel);
+  }
+  .editor h2 { margin: 0 0 12px; font-size: 16px; font-weight: 650; }
+  .row { display: flex; gap: 8px; margin-bottom: 8px; flex-wrap: wrap; }
+  .row input {
+    font: inherit;
+    padding: 8px 10px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: #fff;
+    color: var(--ink);
+    min-width: 0;
+  }
+  .row .name { flex: 1 1 160px; }
+  .row .url { flex: 2 1 280px; }
+  .row .del { color: var(--danger); }
+  .actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
+  .primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+  .primary:hover { background: #265b4d; }
+  .danger { margin-left: auto; color: var(--danger); }
+  .err { color: var(--danger); margin: 10px 0 0; }
+  .hint { margin: 14px 0 0; font-size: 13px; color: var(--muted); }
+  [hidden] { display: none !important; }
 </style>
 </head>
 <body>
@@ -109,52 +142,118 @@
   <div class="bar">
     <nav id="tabs" role="tablist" aria-label="Sites"></nav>
     <a id="open" class="open" target="_blank" rel="noopener">Open in new tab</a>
+    <button id="editBtn" type="button">Edit sites</button>
   </div>
 </header>
-<p class="note">If a tab is blank, that site blocks itself from being shown inside another page. Use "Open in new tab".</p>
+<p id="note" class="note">If a tab is blank, that site blocks itself from being shown inside another page. Use "Open in new tab".</p>
 <main id="view"></main>
+
+<section id="editor" class="editor" hidden>
+  <h2>Edit sites</h2>
+  <div id="rows"></div>
+  <div class="actions">
+    <button id="addRow" type="button">+ Add site</button>
+  </div>
+  <p id="err" class="err" hidden></p>
+  <div class="actions">
+    <button id="saveBtn" type="button" class="primary">Save</button>
+    <button id="cancelBtn" type="button">Cancel</button>
+    <button id="resetBtn" type="button" class="danger">Reset to defaults</button>
+  </div>
+  <p class="hint">Saved sites stay in this browser only. To change the starting list for everyone, edit the DEFAULTS list at the top of the script in this file.</p>
+</section>
 
 <script>
 /* =====================================================================
-   SITE LIST - EDIT HERE
-   Add, remove or change sites in this one list, then save the file.
-   One line per site:
-     { name: "Tab name", url: "https://the-full-link" }
+   DEFAULT SITE LIST - starting sites for new browsers
+   One line per site:  { name: "Tab name", url: "https://the-full-link" }
+   To change sites day to day, use the "Edit sites" button on the page.
    ===================================================================== */
-const SITES = [
+const DEFAULTS = [
   { name: "OpenStreetMap", url: "https://www.openstreetmap.org/" },
   { name: "Wikipedia",      url: "https://en.wikipedia.org/wiki/Main_Page" },
   { name: "Example",        url: "https://example.com/" },
 ];
 /* ===================================================================== */
 
+const STORE_KEY = "my-sites-v1";
+
 const tabsEl = document.getElementById("tabs");
 const viewEl = document.getElementById("view");
 const openEl = document.getElementById("open");
-const frames = new Map();
+const noteEl = document.getElementById("note");
+const editBtn = document.getElementById("editBtn");
+const editorEl = document.getElementById("editor");
+const rowsEl = document.getElementById("rows");
+const errEl = document.getElementById("err");
 
-if (SITES.length === 0) {
-  viewEl.innerHTML = '<p class="empty">No sites yet. Add them to the SITES list in the page file.</p>';
-  openEl.hidden = true;
+let sites = loadSites();
+let frames = new Map();
+let current = 0;
+
+function loadSites() {
+  try {
+    const raw = localStorage.getItem(STORE_KEY);
+    if (raw !== null) {
+      const value = JSON.parse(raw);
+      if (Array.isArray(value)) {
+        return value
+          .filter((s) => s && typeof s.name === "string" && typeof s.url === "string")
+          .map((s) => ({ name: s.name, url: s.url }));
+      }
+    }
+  } catch (e) { /* storage is not usable here; use defaults */ }
+  return DEFAULTS.map((s) => ({ name: s.name, url: s.url }));
 }
 
-SITES.forEach((site, i) => {
-  const tab = document.createElement("button");
-  tab.type = "button";
-  tab.id = "tab-" + i;
-  tab.setAttribute("role", "tab");
-  tab.setAttribute("aria-selected", "false");
-  tab.setAttribute("aria-controls", "panel-" + i);
-  tab.textContent = site.name;
-  tab.addEventListener("click", () => select(i));
-  tabsEl.appendChild(tab);
-});
+function saveSites() {
+  try {
+    localStorage.setItem(STORE_KEY, JSON.stringify(sites));
+    return true;
+  } catch (e) {
+    return false;
+  }
+}
+
+function renderTabs() {
+  tabsEl.innerHTML = "";
+  viewEl.innerHTML = "";
+  frames = new Map();
+
+  sites.forEach((site, i) => {
+    const tab = document.createElement("button");
+    tab.type = "button";
+    tab.className = "tab";
+    tab.id = "tab-" + i;
+    tab.setAttribute("role", "tab");
+    tab.setAttribute("aria-selected", "false");
+    tab.setAttribute("aria-controls", "panel-" + i);
+    tab.textContent = site.name;
+    tab.addEventListener("click", () => select(i));
+    tabsEl.appendChild(tab);
+  });
+
+  if (sites.length === 0) {
+    const p = document.createElement("p");
+    p.className = "empty";
+    p.textContent = "No sites yet. Click \"Edit sites\" to add one.";
+    viewEl.appendChild(p);
+    openEl.hidden = true;
+    noteEl.hidden = true;
+    document.title = "My Sites";
+    return;
+  }
+
+  noteEl.hidden = false;
+  select(Math.min(current, sites.length - 1));
+}
 
 function select(i) {
-  const site = SITES[i];
+  const site = sites[i];
   if (!site) return;
+  current = i;
 
-  SITES.forEach((_, j) => {
+  sites.forEach((_, j) => {
     const t = document.getElementById("tab-" + j);
     if (t) t.setAttribute("aria-selected", j === i ? "true" : "false");
   });
@@ -166,7 +265,6 @@ function select(i) {
     frame.id = "panel-" + i;
     frame.title = site.name;
     frame.src = site.url;
-    frame.setAttribute("loading", "lazy");
     frame.setAttribute("referrerpolicy", "no-referrer");
     viewEl.appendChild(frame);
     frames.set(i, frame);
@@ -176,12 +274,144 @@ function select(i) {
   openEl.href = site.url;
   openEl.hidden = false;
   document.title = site.name + " - My Sites";
-  if (history.replaceState) history.replaceState(null, "", "#" + encodeURIComponent(site.name));
+  try { history.replaceState(null, "", "#" + encodeURIComponent(site.name)); } catch (e) {}
 }
 
+/* ---------- Edit form ---------- */
+
+function openEditor() {
+  errEl.hidden = true;
+  rowsEl.innerHTML = "";
+  if (sites.length === 0) {
+    addRow("", "");
+  } else {
+    sites.forEach((s) => addRow(s.name, s.url));
+  }
+  editorEl.hidden = false;
+  noteEl.hidden = true;
+  viewEl.hidden = true;
+  tabsEl.hidden = true;
+  openEl.hidden = true;
+  editBtn.hidden = true;
+}
+
+function closeEditor() {
+  editorEl.hidden = true;
+  viewEl.hidden = false;
+  tabsEl.hidden = false;
+  editBtn.hidden = false;
+  noteEl.hidden = sites.length === 0;
+  openEl.hidden = sites.length === 0;
+}
+
+function addRow(name, url) {
+  const row = document.createElement("div");
+  row.className = "row";
+
+  const n = document.createElement("input");
+  n.className = "name";
+  n.type = "text";
+  n.placeholder = "Site name";
+  n.setAttribute("aria-label", "Site name");
+  n.value = name || "";
+
+  const u = document.createElement("input");
+  u.className = "url";
+  u.type = "text";
+  u.inputMode = "url";
+  u.placeholder = "https://example.com";
+  u.setAttribute("aria-label", "Site link");
+  u.value = url || "";
+
+  const d = document.createElement("button");
+  d.type = "button";
+  d.className = "del";
+  d.textContent = "Remove";
+  d.setAttribute("aria-label", "Remove site");
+  d.addEventListener("click", () => {
+    row.remove();
+    if (!rowsEl.querySelector(".row")) addRow("", "");
+  });
+
+  row.append(n, u, d);
+  rowsEl.appendChild(row);
+}
+
+function readRows() {
+  const list = [];
+  const errs = [];
+
+  rowsEl.querySelectorAll(".row").forEach((row, idx) => {
+    const name = row.querySelector(".name").value.trim();
+    const raw = row.querySelector(".url").value.trim();
+    if (!name && !raw) return;
+
+    if (!name) { errs.push("Row " + (idx + 1) + ": add a name."); return; }
+    if (!raw) { errs.push("Row " + (idx + 1) + ": add a link."); return; }
+
+    let url = raw;
+    if (!/^[a-z][a-z0-9+.-]*:/i.test(url)) url = "https://" + url;
+
+    let ok = false;
+    try {
+      const parsed = new URL(url);
+      ok = parsed.protocol === "http:" || parsed.protocol === "https:";
+    } catch (e) { ok = false; }
+
+    if (!ok) {
+      errs.push("Row " + (idx + 1) + ": the link must start with http:// or https://.");
+      return;
+    }
+    list.push({ name: name, url: url });
+  });
+
+  return { list: list, errs: errs };
+}
+
+editBtn.addEventListener("click", openEditor);
+
+document.getElementById("addRow").addEventListener("click", () => {
+  addRow("", "");
+  const inputs = rowsEl.querySelectorAll(".row .name");
+  if (inputs.length) inputs[inputs.length - 1].focus();
+});
+
+document.getElementById("cancelBtn").addEventListener("click", closeEditor);
+
+document.getElementById("saveBtn").addEventListener("click", () => {
+  const result = readRows();
+
+  if (result.errs.length) {
+    errEl.textContent = result.errs.join(" ");
+    errEl.hidden = false;
+    return;
+  }
+
+  sites = result.list;
+  current = 0;
+  const saved = saveSites();
+  closeEditor();
+  renderTabs();
+
+  if (!saved) {
+    alert("This browser blocked saving. The changes work now, but they will be gone after a reload.");
+  }
+});
+
+document.getElementById("resetBtn").addEventListener("click", () => {
+  rowsEl.innerHTML = "";
+  DEFAULTS.forEach((s) => addRow(s.name, s.url));
+  errEl.hidden = true;
+});
+
+/* ---------- Start ---------- */
+
 const wanted = decodeURIComponent(location.hash.slice(1));
-const start = Math.max(0, SITES.findIndex((s) => s.name === wanted));
-if (SITES.length > 0) select(start);
+if (wanted) {
+  const found = sites.findIndex((s) => s.name === wanted);
+  if (found >= 0) current = found;
+}
+renderTabs();
 </script>
 </body>
 </html>
